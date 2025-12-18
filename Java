@@ -1,0 +1,72 @@
+const video = document.getElementById('webcam');
+const statusText = document.getElementById('status');
+const gallery = document.getElementById('gallery');
+
+// 1. SETUP THREE.JS (Particles)
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const pointsCount = 3000;
+const geometry = new THREE.BufferGeometry();
+const positions = new Float32Array(pointsCount * 3);
+for(let i=0; i<pointsCount*3; i++) positions[i] = (Math.random() - 0.5) * 10;
+geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+const material = new THREE.PointsMaterial({ size: 0.05, color: 0x00ffff });
+const particles = new THREE.Points(geometry, material);
+scene.add(particles);
+camera.position.z = 5;
+
+// 2. GESTURE ACTIONS
+function capturePhoto() {
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    const img = new Image();
+    img.src = canvas.toDataURL();
+    img.className = 'snap';
+    gallery.appendChild(img);
+    statusText.innerText = "SAVED!";
+}
+
+function deletePhoto() {
+    if (gallery.lastChild) gallery.removeChild(gallery.lastChild);
+    statusText.innerText = "DELETED!";
+}
+
+// 3. MEDIAPIPE HAND TRACKING
+const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.7 });
+
+hands.onResults((results) => {
+    statusText.innerText = "AI Active";
+    if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        const hand = results.multiHandLandmarks[0];
+        
+        // Track particles to index finger
+        particles.position.x = (hand[8].x - 0.5) * -10;
+        particles.position.y = (hand[8].y - 0.5) * -10;
+
+        // Gesture Detection Logic
+        const thumbTip = hand[4].y;
+        const thumbBase = hand[2].y;
+        
+        if (thumbTip < thumbBase - 0.1) capturePhoto(); // Thumbs Up
+        if (thumbTip > thumbBase + 0.1) deletePhoto(); // Thumbs Down
+    }
+});
+
+const cam = new Camera(video, {
+    onFrame: async () => { await hands.send({image: video}); },
+    width: 640, height: 480
+});
+cam.start();
+
+function animate() {
+    requestAnimationFrame(animate);
+    particles.rotation.y += 0.01;
+    renderer.render(scene, camera);
+}
+animate();
